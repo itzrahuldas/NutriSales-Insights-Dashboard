@@ -9,7 +9,7 @@
 -- QUERY 1: Monthly Revenue + Month-over-Month (MoM) Growth %
 -- WHY: Shows revenue trend and identifies high-growth months.
 --      LAG() window function compares current row to previous row
---      ordered by month — this is a classic interview question!
+--      ordered by month.
 -- ---------------------------------------------------------------
 WITH monthly AS (
     SELECT

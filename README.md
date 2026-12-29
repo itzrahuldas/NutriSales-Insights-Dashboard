@@ -85,13 +85,5 @@ nutrisales-insights-dashboard/
 │   └── kpi_queries.sql            # Full suite of business logic queries
 ├── dashboard/
 │   └── NutriSales_Dashboard.pbix  # Power BI Desktop File
-├── outputs/                       # Exported charts and summary CSVs
-└── logs/
-    └── prompt_log.md              # Documentation of decisions and interview prep
+└── outputs/                       # Exported charts and summary CSVs
 ```
-
-## 📝 Next Steps (For the User)
-
-1. Open `dashboard/NutriSales_Dashboard.pbix` in Power BI Desktop.
-2. If prompted, point the data source to `data/clean_retail.csv`.
-3. The dashboard will automatically populate with the INR figures!
