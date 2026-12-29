@@ -15,7 +15,7 @@ To transform raw, messy transactional data (541K rows) into actionable business 
 ## 🚀 Key Findings
 
 * **Overall Performance**: The brand generated **₹935.7 Million** across **18,532 orders**, with an Average Order Value (AOV) of **₹50,490**.
-* **Holiday Spike**: November saw the highest revenue, driving a massive **47.65% Month-over-Month (MoM) growth**, aligning with Q4 holiday shopping behaviour.
+* **Monthly Growth**: September grew fastest, at **47.65% Month-over-Month (MoM)**. November had the highest revenue and grew **11.79%**. Source: step 7 of `notebooks/01_eda.ipynb`, which writes `outputs/sql_mom_growth.csv`.
 * **Customer Retention**: Out of 4,338 unique customers, **65.5% returned** for at least a second purchase — a strong indicator of brand loyalty.
 * **Geographic Risk**: While the dataset originates from the UK, the data reveals significant concentration. Outside the home market, **Netherlands and EIRE (Ireland)** emerged as the top expansion markets.
 * **Sales Timing**: The revenue heatmap indicates peak shopping activity occurs between **10:00 AM and 3:00 PM on Tuesday–Thursday**, highlighting the optimal window for targeted email campaigns.
