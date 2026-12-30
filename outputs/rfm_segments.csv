@@ -1,0 +1,7 @@
+segment,customers,customer_share_pct,median_recency_days,median_order_days,median_net_sales,net_sales,sales_share_pct
+Champions,1190,27.5,11.0,6.0,214924.5,601229893.95,69.4
+Regulars,853,19.7,39.0,2.0,80144.4,119988034.95,13.9
+At risk,725,16.8,134.0,2.0,73710.0,81612524.7,9.4
+New,247,5.7,19.0,1.0,25572.75,9620588.25,1.1
+Occasional,310,7.2,52.0,1.0,31252.2,13105864.8,1.5
+Lapsed,999,23.1,232.0,1.0,26250.0,40208102.55,4.6

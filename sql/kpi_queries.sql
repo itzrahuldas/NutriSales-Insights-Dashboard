@@ -1,7 +1,8 @@
 -- =============================================================
 -- NutriSales Insights Dashboard — KPI Queries
--- Database: SQLite (data/retail.db)
--- Run after executing notebooks/01_eda.ipynb to populate DB
+-- Database: SQLite (data/retail.db), built by notebooks/00_download_and_clean.py
+-- Table "sales": one row per product line, net of cancellations
+-- The notebooks run these queries from this file, see src/queries.py
 -- =============================================================
 
 
@@ -9,29 +10,34 @@
 -- QUERY 1: Monthly Revenue + Month-over-Month (MoM) Growth %
 -- WHY: Shows revenue trend and identifies high-growth months.
 --      LAG() window function compares current row to previous row
---      ordered by month.
+--      ordered by month. The data stops on 9 December 2011, so the
+--      last month is marked and gets no growth figure.
 -- ---------------------------------------------------------------
 WITH monthly AS (
     SELECT
         strftime('%Y-%m', InvoiceDate) AS month,
-        ROUND(SUM(Revenue), 2)         AS total_revenue
+        ROUND(SUM(Revenue), 2)         AS total_revenue,
+        COUNT(DISTINCT InvoiceNo)      AS total_orders,
+        COUNT(DISTINCT CustomerID)     AS unique_customers,
+        MAX(date(InvoiceDate)) = (SELECT MAX(date(InvoiceDate)) FROM sales) AS is_part_month
     FROM sales
     GROUP BY month
 ),
 growth AS (
     SELECT
-        month,
-        total_revenue,
+        *,
         LAG(total_revenue) OVER (ORDER BY month) AS prev_revenue
     FROM monthly
 )
 SELECT
     month,
     total_revenue,
-    prev_revenue,
-    ROUND(
-        (total_revenue - prev_revenue) * 100.0 / prev_revenue, 2
-    ) AS mom_growth_pct
+    total_orders,
+    unique_customers,
+    CASE WHEN is_part_month = 0 THEN
+        ROUND((total_revenue - prev_revenue) * 100.0 / prev_revenue, 2)
+    END AS mom_growth_pct,
+    is_part_month
 FROM growth
 ORDER BY month;
 
@@ -40,7 +46,7 @@ ORDER BY month;
 -- QUERY 2: Average Order Value (AOV)
 -- WHY: AOV = Revenue / Orders. Higher AOV = customers spending
 --      more per transaction. Key eCommerce health metric.
---      DISTINCTCOUNT on InvoiceNo ensures we count unique orders.
+--      COUNT(DISTINCT InvoiceNo) counts orders, not order lines.
 -- ---------------------------------------------------------------
 SELECT
     COUNT(DISTINCT InvoiceNo)                          AS total_orders,
@@ -50,56 +56,62 @@ FROM sales;
 
 
 -- ---------------------------------------------------------------
--- QUERY 3: Customer Cohort Retention Rate
--- WHY: Retention shows how many customers come back after their
---      first purchase month. Uses CTEs to find each customer's
---      cohort (first purchase month) then checks re-purchases.
+-- QUERY 3: Monthly Cohorts
+-- WHY: Groups customers by the month of their first order and shows
+--      which share ordered again 1, 2, 3 ... months later.
+--      The first cohort (2010-12) also holds older customers, because
+--      the data has no orders from before December 2010.
 -- ---------------------------------------------------------------
-WITH first_purchase AS (
+WITH first_order AS (
     SELECT
         CustomerID,
-        strftime('%Y-%m', MIN(InvoiceDate)) AS cohort_month
+        MIN(InvoiceDate) AS first_date
     FROM sales
     GROUP BY CustomerID
 ),
-customer_months AS (
+active AS (
     SELECT DISTINCT
         s.CustomerID,
-        strftime('%Y-%m', s.InvoiceDate) AS purchase_month,
-        f.cohort_month
+        strftime('%Y-%m', f.first_date) AS cohort_month,
+        (strftime('%Y', s.InvoiceDate) - strftime('%Y', f.first_date)) * 12
+            + strftime('%m', s.InvoiceDate) - strftime('%m', f.first_date) AS months_later
     FROM sales s
-    JOIN first_purchase f ON s.CustomerID = f.CustomerID
+    JOIN first_order f ON s.CustomerID = f.CustomerID
+),
+counts AS (
+    SELECT
+        cohort_month,
+        months_later,
+        COUNT(*) AS active_customers
+    FROM active
+    GROUP BY cohort_month, months_later
 )
 SELECT
     cohort_month,
-    COUNT(DISTINCT CustomerID)                          AS total_customers,
-    COUNT(DISTINCT CASE
-        WHEN purchase_month > cohort_month
-        THEN CustomerID END)                            AS returning_customers,
-    ROUND(
-        COUNT(DISTINCT CASE
-            WHEN purchase_month > cohort_month
-            THEN CustomerID END) * 100.0
-        / COUNT(DISTINCT CustomerID), 2
-    )                                                   AS retention_rate_pct
-FROM customer_months
-GROUP BY cohort_month
-ORDER BY cohort_month;
+    months_later,
+    FIRST_VALUE(active_customers) OVER cohort AS cohort_size,
+    active_customers,
+    ROUND(active_customers * 100.0 / FIRST_VALUE(active_customers) OVER cohort, 1) AS active_pct
+FROM counts
+WINDOW cohort AS (PARTITION BY cohort_month ORDER BY months_later)
+ORDER BY cohort_month, months_later;
 
 
 -- ---------------------------------------------------------------
 -- QUERY 4: Top 10 Products by Revenue
--- WHY: Identifies hero SKUs. Marketing should double down on
---      these in paid ads and email campaigns.
+-- WHY: Shows which products bring in the most money. The table holds
+--      no cancelled units, postage or manual charges, which used to
+--      take four of the ten places.
 -- ---------------------------------------------------------------
 SELECT
+    StockCode                      AS stock_code,
     Description                    AS product,
     SUM(Quantity)                  AS units_sold,
     ROUND(SUM(Revenue), 2)         AS total_revenue,
     COUNT(DISTINCT InvoiceNo)      AS order_count,
-    ROUND(AVG(UnitPrice), 2)       AS avg_unit_price
+    ROUND(SUM(Revenue) / SUM(Quantity), 2) AS avg_unit_price
 FROM sales
-GROUP BY Description
+GROUP BY StockCode, Description
 ORDER BY total_revenue DESC
 LIMIT 10;
 
@@ -126,9 +138,9 @@ LIMIT 10;
 
 -- ---------------------------------------------------------------
 -- QUERY 6: Monthly Unique Customers
--- WHY: Measures customer acquisition/activity per month.
---      Cross-reference with revenue to see if growth is from
---      new customers or higher spend per customer.
+-- WHY: Shows whether a strong month comes from more active customers
+--      or from more spend per customer. It does not separate new
+--      customers from old ones; the cohorts in query 3 do.
 -- ---------------------------------------------------------------
 SELECT
     strftime('%Y-%m', InvoiceDate) AS month,
@@ -145,8 +157,9 @@ ORDER BY month;
 
 -- ---------------------------------------------------------------
 -- QUERY 7: Outlier Detection — Monthly Revenue Z-Score
--- WHY: Flags anomalous months. Any month with |Z-score| > 2
---      is statistically abnormal and warrants investigation.
+-- WHY: Marks full months that are far from the average (|Z-score| > 2).
+--      With only 12 months and a clear season this is a simple flag,
+--      not a statistical test: November is the run-up to Christmas.
 -- ---------------------------------------------------------------
 WITH monthly AS (
     SELECT
@@ -154,6 +167,7 @@ WITH monthly AS (
         ROUND(SUM(Revenue), 2)         AS total_revenue
     FROM sales
     GROUP BY month
+    HAVING MAX(date(InvoiceDate)) < (SELECT MAX(date(InvoiceDate)) FROM sales)
 ),
 stats AS (
     SELECT
