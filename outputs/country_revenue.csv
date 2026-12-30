@@ -1,0 +1,11 @@
+Country,unique_customers,total_orders,total_revenue,revenue_share_pct
+United Kingdom,3909,16466,712084093.35,82.25
+Netherlands,9,93,29765351.7,3.44
+Ireland,3,253,25926387.9,2.99
+Germany,94,443,21118001.1,2.44
+France,87,377,19062722.7,2.2
+Australia,9,53,14379776.25,1.66
+Switzerland,21,46,5445777.75,0.63
+Spain,29,86,5255150.25,0.61
+Belgium,25,98,3850669.2,0.44
+Sweden,8,33,3817213.05,0.44
