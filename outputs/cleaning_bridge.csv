@@ -1,0 +1,10 @@
+step,kind,rows,value_inr
+Raw file,total,541909,1023513533.07
+Rows without a customer ID,change,-135080,-152006622.6
+Exact duplicate rows,change,-5225,-2262370.95
+"Cancellation rows, set aside",change,-8872,63912394.35
+Rows without a price,change,-40,0.0
+Gross sales,total,392692,933156933.87
+"Cancelled units, taken off their sale",change,-2928,-54545665.65
+"Postage, manual charges and fees",change,-1488,-12846259.02
+Net product sales,total,388276,865765009.2

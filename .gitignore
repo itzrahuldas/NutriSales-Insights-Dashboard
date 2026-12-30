@@ -1,6 +1,5 @@
-# Data files (too large for GitHub)
-data/online_retail.csv
-data/online_retail.xlsx
+# Built by notebooks/00_download_and_clean.py
+data/*.csv
 data/*.db
 
 # Jupyter checkpoints
@@ -13,8 +12,11 @@ __pycache__/
 *.pyo
 *.pyd
 .Python
+.pytest_cache/
+.ruff_cache/
 
 # Virtual environments
+.venv/
 venv/
 env/
 .env

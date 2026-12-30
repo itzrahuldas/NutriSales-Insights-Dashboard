@@ -1,120 +1,54 @@
-# -*- coding: utf-8 -*-
-"""
-NutriSales Insights — Phase 1: Data Download & Cleaning
-==========================================================
-This script downloads the UCI Online Retail dataset, cleans it,
-and exports clean_retail.csv + populates the SQLite database.
+"""Build data/clean_retail.csv and data/retail.db from the UCI Online Retail file.
 
-Run this BEFORE opening 01_eda.ipynb
+Run this first: python notebooks/00_download_and_clean.py
+The cleaning rules are in src/cleaning.py.
 """
 
-import os
+import io
+import sqlite3
+import sys
 import urllib.request
 import zipfile
-import pandas as pd
-import sqlite3
+from pathlib import Path
 
-# ── Paths ──────────────────────────────────────────────────────────────────
-BASE_DIR  = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR  = os.path.join(BASE_DIR, "..", "data")
-os.makedirs(DATA_DIR, exist_ok=True)
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
-RAW_PATH   = os.path.join(DATA_DIR, "online_retail.csv")
-CLEAN_PATH = os.path.join(DATA_DIR, "clean_retail.csv")
-DB_PATH    = os.path.join(DATA_DIR, "retail.db")
+from src.cleaning import GBP_TO_INR, clean, load_raw  # noqa: E402
 
-# ── 1. Download dataset ─────────────────────────────────────────────────────
-UCI_URL = (
-    "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
-)
+UCI_URL = "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
+RAW_PATH = ROOT / "data" / "Online Retail.xlsx"
+CLEAN_PATH = ROOT / "data" / "clean_retail.csv"
+DB_PATH = ROOT / "data" / "retail.db"
+BRIDGE_PATH = ROOT / "outputs" / "cleaning_bridge.csv"
+UNMATCHED_PATH = ROOT / "data" / "unmatched_cancellations.csv"
 
-def download_dataset():
-    zip_path = os.path.join(DATA_DIR, "online_retail.zip")
-    xlsx_path = os.path.join(DATA_DIR, "Online Retail.xlsx")
 
-    if os.path.exists(RAW_PATH):
-        print(f"[OK] Raw data already exists: {RAW_PATH}")
-        return
+def download_raw() -> None:
+    print(f"Downloading {UCI_URL}")
+    with urllib.request.urlopen(UCI_URL, timeout=120) as response:
+        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+    RAW_PATH.write_bytes(archive.read("Online Retail.xlsx"))
 
-    print("[->] Downloading UCI Online Retail dataset (~23 MB)...")
-    urllib.request.urlretrieve(UCI_URL, zip_path)
-    print("[OK] Download complete.")
 
-    print("[->] Extracting zip...")
-    with zipfile.ZipFile(zip_path, "r") as z:
-        z.extractall(DATA_DIR)
-    print("[OK] Extracted.")
+def main() -> None:
+    if not RAW_PATH.exists():
+        download_raw()
+    sales, unmatched, bridge = clean(load_raw(RAW_PATH))
 
-    print("[->] Converting Excel to CSV...")
-    df_raw = pd.read_excel(xlsx_path, dtype={"CustomerID": str})
-    df_raw.to_csv(RAW_PATH, index=False, encoding="utf-8")
-    print(f"[OK] Saved raw CSV: {RAW_PATH}")
+    sales.to_csv(CLEAN_PATH, index=False, lineterminator="\n")
+    bridge.to_csv(BRIDGE_PATH, index=False, lineterminator="\n")
+    unmatched.to_csv(UNMATCHED_PATH, index=False, lineterminator="\n")
+    connection = sqlite3.connect(DB_PATH)
+    sales.to_sql("sales", connection, if_exists="replace", index=False)
+    connection.close()
 
-    os.remove(zip_path)
-
-# ── 2. Load raw data ────────────────────────────────────────────────────────
-def load_raw():
-    print(f"\n[->] Loading raw data from {RAW_PATH}...")
-    try:
-        df = pd.read_csv(RAW_PATH, encoding="utf-8", dtype={"CustomerID": str})
-    except UnicodeDecodeError:
-        df = pd.read_csv(RAW_PATH, encoding="ISO-8859-1", dtype={"CustomerID": str})
-
-    print(f"[OK] Loaded: {df.shape[0]:,} rows x {df.shape[1]} columns")
-    return df
-
-# ── 3. Clean data ───────────────────────────────────────────────────────────
-def clean_data(df: pd.DataFrame) -> pd.DataFrame:
-    print("\n[->] Cleaning data...")
-    n_raw = len(df)
-
-    # Step 3.1: Drop rows with missing CustomerID
-    df = df.dropna(subset=["CustomerID"])
-    print(f"  Dropped missing CustomerID: {n_raw - len(df):,} rows removed")
-
-    # Step 3.2: Remove cancelled orders (InvoiceNo starts with 'C')
-    before = len(df)
-    df = df[~df["InvoiceNo"].astype(str).str.startswith("C")]
-    print(f"  Removed cancellations: {before - len(df):,} rows removed")
-
-    # Step 3.3: Remove negative/zero quantities and zero prices
-    before = len(df)
-    df = df[(df["Quantity"] > 0) & (df["UnitPrice"] > 0)]
-    print(f"  Removed invalid Quantity/Price rows: {before - len(df):,} rows removed")
-
-    # Step 3.4: Parse InvoiceDate to datetime
-    df["InvoiceDate"] = pd.to_datetime(df["InvoiceDate"])
-
-    # Step 3.5: Engineer new columns
-    df["UnitPrice"]  = df["UnitPrice"] * 105 # Convert GBP to INR (approx rate)
-    df["Revenue"]    = df["Quantity"] * df["UnitPrice"]
-    df["Month"]      = df["InvoiceDate"].dt.to_period("M").astype(str)
-    df["Year"]       = df["InvoiceDate"].dt.year
-    df["Hour"]       = df["InvoiceDate"].dt.hour
-    df["DayOfWeek"]  = df["InvoiceDate"].dt.day_name()
-
-    # Step 3.6: Strip whitespace from Description
-    df["Description"] = df["Description"].astype(str).str.strip().str.upper()
-
-    print(f"\n[OK] Clean dataset: {len(df):,} rows ({n_raw - len(df):,} removed total)")
-    print(f"    Revenue range: INR {df['Revenue'].min():.2f} - INR {df['Revenue'].max():,.2f}")
-    
-    return df
-
-# ── 4. Save outputs ─────────────────────────────────────────────────────────
-def save_outputs(df: pd.DataFrame):
-    df.to_csv(CLEAN_PATH, index=False, encoding="utf-8")
-    print(f"\n[OK] Saved: {CLEAN_PATH}")
-
-    conn = sqlite3.connect(DB_PATH)
-    df.to_sql("sales", conn, if_exists="replace", index=False)
-    conn.close()
-    print(f"[OK] SQLite DB populated: {DB_PATH}")
+    formats = {"rows": "{:,}".format, "value_inr": "{:,.0f}".format}
+    print(bridge.drop(columns="kind").to_string(index=False, formatters=formats))
+    missed = unmatched["ValueGBP"].sum() * GBP_TO_INR
+    print(f"\nCancellations that could not be matched, not deducted: {len(unmatched):,} rows, INR {missed:,.0f}")
+    print("Saved data/clean_retail.csv and data/retail.db")
 
 
 if __name__ == "__main__":
-    download_dataset()
-    df_raw   = load_raw()
-    df_clean = clean_data(df_raw)
-    save_outputs(df_clean)
-    print("\n[DONE] Phase 1 complete! Run notebooks/01_eda.ipynb next.\n")
+    main()
