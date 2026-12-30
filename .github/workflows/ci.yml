@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: ruff check .
+      - name: Clean the raw file
+        run: python notebooks/00_download_and_clean.py
+      - name: Run the notebooks
+        run: jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb notebooks/02_customers.ipynb
+      - name: Write the README results
+        run: python -m src.report
+      - run: pytest
+      - name: Compare the new tables and README with the saved ones
+        run: git diff --exit-code -- README.md "outputs/*.csv"
