@@ -1,3 +1,5 @@
 *.csv text eol=lf
 *.ipynb text eol=lf
 *.md text eol=lf
+# GitHub counts the Python code, not the notebook output
+*.ipynb linguist-documentation
